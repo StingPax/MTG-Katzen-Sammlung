@@ -31,11 +31,40 @@ jobs:
           log-accepted-android-sdk-licenses: false
       - name: Verify Android SDK
         run: sdkmanager --version
-      - name: Build signed debug APK
+      - name: Load persistent private signing key
+        env:
+          KATZEN_SIGNING_BUNDLE: ${{ secrets.KATZEN_SIGNING_BUNDLE }}
+        run: |
+          python3 - <<'PY'
+          import base64, json, os, pathlib
+          raw = os.environ.get('KATZEN_SIGNING_BUNDLE', '')
+          if not raw:
+              raise SystemExit('Missing repository secret KATZEN_SIGNING_BUNDLE. No APK will be published without a permanent signing key.')
+          try:
+              bundle = json.loads(raw)
+              password = bundle['password']
+              if not isinstance(password, str) or not password or any(c in password for c in '\r\n'):
+                  raise ValueError()
+              key = base64.b64decode(bundle['keystore'], validate=True)
+              if not key:
+                  raise ValueError()
+          except Exception:
+              raise SystemExit('Invalid signing bundle. Copy the full private JSON value into the GitHub secret.')
+          print('::add-mask::' + password)
+          path = pathlib.Path(os.environ['RUNNER_TEMP']) / 'katzen-signing.p12'
+          path.write_bytes(key)
+          path.chmod(0o600)
+          with open(os.environ['GITHUB_ENV'], 'a', encoding='utf-8') as env:
+              env.write('KATZEN_KEYSTORE=' + str(path) + '\n')
+              env.write('KATZEN_KEY_PASSWORD=' + password + '\n')
+          PY
+      - name: Build permanently signed release APK
         working-directory: android
-        run: gradle --no-daemon :app:assembleDebug
-      - name: Prepare APK
-        run: cp android/app/build/outputs/apk/debug/app-debug.apk MTG-Katzen-Sammlung.apk
+        run: gradle --no-daemon --no-build-cache :app:assembleRelease
+      - name: Prepare and verify signed APK
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk MTG-Katzen-Sammlung.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs MTG-Katzen-Sammlung.apk
       - uses: actions/upload-artifact@v4
         with:
           name: MTG-Katzen-Sammlung-APK
@@ -47,4 +76,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="android-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
-          gh release create "$tag" MTG-Katzen-Sammlung.apk --target "$GITHUB_SHA" --title "MTG Katzen-Sammlung – Android Build ${GITHUB_RUN_NUMBER}" --notes "Android-Testversion mit Debug-Signatur. Vor einem Update den Kartenbestand als JSON sichern." --latest
+          gh release create "$tag" MTG-Katzen-Sammlung.apk --target "$GITHUB_SHA" --title "MTG Katzen-Sammlung – Android Build ${GITHUB_RUN_NUMBER}" --notes "Android-Version mit dauerhafter Signatur. Einmaliger Wechsel von alten Debug-APKs: Bestand exportieren, alte App deinstallieren, neue installieren und Backup importieren. Folgende Updates können direkt installiert werden." --latest
+      - name: Remove private signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/katzen-signing.p12"
