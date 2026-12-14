@@ -1,4 +1,7 @@
 plugins { id 'com.android.application' }
+def buildNumber = (System.getenv('GITHUB_RUN_NUMBER') ?: '1').toInteger()
+def signingPath = System.getenv('KATZEN_KEYSTORE')
+def signingPassword = System.getenv('KATZEN_KEY_PASSWORD')
 android {
     namespace 'de.stingpax.mtgkatzen'
     compileSdk 35
@@ -6,8 +9,26 @@ android {
         applicationId 'de.stingpax.mtgkatzen'
         minSdk 26
         targetSdk 34
-        versionCode 1
-        versionName '3.0-android'
+        versionCode 100 + buildNumber
+        versionName "3.3-android.${buildNumber}"
+    }
+    signingConfigs {
+        if (signingPath && signingPassword) {
+            release {
+                storeFile file(signingPath)
+                storeType 'PKCS12'
+                storePassword signingPassword
+                keyAlias 'katzen'
+                keyPassword signingPassword
+            }
+        }
+    }
+    buildTypes {
+        release {
+            if (signingPath && signingPassword) {
+                signingConfig signingConfigs.release
+            }
+        }
     }
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
