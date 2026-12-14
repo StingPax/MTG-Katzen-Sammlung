@@ -1,0 +1,56 @@
+plugins { id 'com.android.application' }
+android {
+    namespace 'de.stingpax.mtgkatzen'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'de.stingpax.mtgkatzen'
+        minSdk 26
+        targetSdk 34
+        versionCode 1
+        versionName '3.0-android'
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}
+dependencies { implementation 'androidx.webkit:webkit:1.12.1' }
+
+def webRoot = rootProject.projectDir.parentFile
+def generated = layout.buildDirectory.dir('generated/katzenAssets')
+def generatedResources = layout.buildDirectory.dir('generated/katzenRes')
+android.sourceSets.main.assets.srcDir(generated)
+android.sourceSets.main.res.srcDir(generatedResources)
+tasks.register('prepareWebAssets') {
+    inputs.file(new File(webRoot, 'index.html'))
+    inputs.file(new File(webRoot, 'icon-192.png'))
+    outputs.dir(generated)
+    outputs.dir(generatedResources)
+    doLast {
+        def dir = generated.get().asFile
+        dir.mkdirs()
+        def html = new File(webRoot, 'index.html').getText('UTF-8')
+        html = html.replace('<script src="./pwa.js" defer></script>', '')
+        html = html.replace('<link rel="manifest" href="./manifest.webmanifest">','')
+        assert html.contains('function download(name,content,type){')
+        html = html.replace('function download(name,content,type){','function download(name,content,type){if(window.AndroidBackup){AndroidBackup.save(name,content,type);return;}')
+        html = html.replace('</body>', '''<script>
+          document.getElementById('install').hidden=true;
+          document.getElementById('installHint').hidden=true;
+          document.getElementById('offlineStatus').textContent='Android-App · offline bereit';
+          function network(){document.getElementById('connection').textContent=navigator.onLine?'Online':'Offline';}
+          network(); window.addEventListener('online',network); window.addEventListener('offline',network);
+          document.getElementById('persist').hidden=true;
+        </script></body>''')
+        // Prevent target=_blank links from opening another bridge-enabled WebView.
+        html = html.replace('target="_blank"','target="_self"').replace("a.target='_blank'","a.target='_self'")
+        new File(dir,'index.html').setText(html,'UTF-8')
+        copy { from new File(webRoot,'icon-192.png'); into dir }
+        copy {
+            from new File(webRoot,'icon-192.png')
+            into new File(generatedResources.get().asFile,'drawable-nodpi')
+            rename { 'app_icon.png' }
+        }
+    }
+}
+tasks.named('preBuild').configure { dependsOn('prepareWebAssets') }
