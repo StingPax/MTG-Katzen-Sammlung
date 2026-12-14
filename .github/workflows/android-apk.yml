@@ -9,7 +9,10 @@ on:
       - 'icon-192.png'
       - '.github/workflows/android-apk.yml'
 permissions:
-  contents: read
+  contents: write
+concurrency:
+  group: android-apk-release
+  cancel-in-progress: true
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -38,3 +41,10 @@ jobs:
           name: MTG-Katzen-Sammlung-APK
           path: MTG-Katzen-Sammlung.apk
           if-no-files-found: error
+      - name: Publish direct APK download
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="android-${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}"
+          gh release create "$tag" MTG-Katzen-Sammlung.apk --target "$GITHUB_SHA" --title "MTG Katzen-Sammlung – Android Build ${GITHUB_RUN_NUMBER}" --notes "Android-Testversion mit Debug-Signatur. Vor einem Update den Kartenbestand als JSON sichern." --latest
